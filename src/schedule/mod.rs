@@ -15,7 +15,6 @@ use crate::{
     world::World,
 };
 
-pub(crate) mod dyn_eq;
 pub(crate) mod executors;
 pub(crate) mod schedule_sorter;
 pub(crate) mod schedules_list;

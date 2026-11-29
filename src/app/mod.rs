@@ -34,29 +34,14 @@ pub(crate) static APP_BUILT: RwLock<bool> = RwLock::new(false);
 
 pub(crate) struct ConfigurationContext {
     building_plugins: bool,
-    schedules_processed: bool,
-    systems_processed: bool,
-    built: bool,
-    ran_startup: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AvilexAppConfigurationError {
-    SchedulesNotInitialized,
-    SystemsNotConfigured,
-    CriticalEngineBuildMismatch,
-    StartupNotProcessed,
-    AppAlreadyBuilt,
+    schedules_sorted: bool,
 }
 
 impl ConfigurationContext {
     fn new() -> Self {
         Self {
             building_plugins: false,
-            schedules_processed: false,
-            systems_processed: false,
-            built: false,
-            ran_startup: false,
+            schedules_sorted: true,
         }
     }
 
@@ -64,39 +49,8 @@ impl ConfigurationContext {
         self.building_plugins
     }
 
-    fn schedules_processed(&self) {
-        if !self.schedules_processed {
-            panic!("{:?}", AvilexAppConfigurationError::SchedulesNotInitialized);
-        }
-    }
-
-    fn systems_processed(&self) {
-        if !self.systems_processed {
-            panic!("{:?}", AvilexAppConfigurationError::SystemsNotConfigured);
-        }
-    }
-
-    fn built(&self) {
-        self.schedules_processed();
-        self.systems_processed();
-        if !self.built {
-            panic!(
-                "{:?}",
-                AvilexAppConfigurationError::CriticalEngineBuildMismatch
-            );
-        }
-    }
-
-    fn ran_startup(&self) {
-        if !self.ran_startup {
-            panic!("{:?}", AvilexAppConfigurationError::StartupNotProcessed);
-        }
-    }
-
-    fn not_ready(&self) {
-        if self.built || self.ran_startup || *APP_BUILT.read() {
-            panic!("{:?}", AvilexAppConfigurationError::AppAlreadyBuilt);
-        }
+    fn is_schedules_sorted(&self) -> bool {
+        self.schedules_sorted
     }
 }
 
@@ -115,23 +69,26 @@ type RunnerFn = Box<dyn FnOnce(&mut App) + 'static>;
 /// configured runner.
 ///
 /// # Lifecycle & Execution Flow
-/// 1. **Construction:** Start with [`App::new`] (which registers [`DefaultSchedulesPlugin`] and the
-///    [`Startup`] schedule) or [`App::empty`] for a completely blank slate.
+/// 1. **Construction:** Start with [`App::new`] (which registers [`DefaultSchedulesPlugin`]) or
+///    [`App::empty`] for a blank slate. Both include the [`Startup`] schedule by default.
 /// 2. **Configuration:** Register systems ([`App::add_systems`]), plugins ([`App::add_plugins`]),
 ///    resources ([`App::insert_resource`]), events ([`App::init_event`]), states
-///    ([`App::init_state`]), and schedule/set ordering constraints.
-/// 3. **Finalization (`build`):** Calling [`App::build`] resolves schedule and system ordering,
-///    initializes executors, and auto-registers reactive component trackers.
-/// 4. **Startup (`run_startup`):** Calling [`App::run_startup`] executes the [`Startup`] schedule
-///    once. When driving the app manually (instead of using [`App::run`] or inside a runner called by [`App::run`]), you **must** call
-///    [`App::run_startup`] after [`App::build`] before calling [`App::update`], as
-///    [`App::update`] does not run startup systems.
-/// 5. **Execution (`update` / `run`):** Calling [`App::update`] runs all frame schedules once in
-///    their resolved topological order and flushes double-buffered event queues and clear reactivity trackers.
-///    Calling [`App::run`] delegates to the configured runner (which by default runs a single
-///    cycle of `build` -> `run_startup` -> `update`, unless customized via [`App::set_runner`]).
+///    ([`App::init_state`]), schedules ([`App::init_schedule`] / [`App::insert_schedule`]),
+///    schedule ordering ([`App::configure_schedule_order`]), system sets
+///    ([`App::configure_sets`]), etc.
+/// 3. **Building (`build`):** Calling [`App::build`] resolves schedule and system ordering,
+///    initializes executors, and registers reactive component removal buffers on the initial build.
+///    Schedules and systems can still be modified and re-built afterward.
+/// 4. **Startup (`run_startup`):** Calling [`App::run_startup`] executes the [`Startup`] schedule.
+///    Call [`App::run_startup`] explicitly when driving the app manually or inside a runner set
+///    by [`App::set_runner`] and called by [`App::run`], as [`App::update`] only runs frame schedules.
+/// 5. **Execution (`update` / `run`):** Calling [`App::update`] ensures schedules are topologically
+///    sorted, runs all frame schedules once in order, flushes queued commands and despawns, and
+///    swaps event queues and reactivity states. Calling [`App::run`] delegates to the configured
+///    runner (which by default runs `build` -> `run_startup` -> `update`, unless customized via
+///    [`App::set_runner`]).
 ///
-/// # Example
+/// # Basic Example
 /// ```rust
 /// use avilex::prelude::*;
 ///
@@ -160,6 +117,10 @@ type RunnerFn = Box<dyn FnOnce(&mut App) + 'static>;
 /// [`App::insert_resource`]: Self::insert_resource
 /// [`App::init_event`]: Self::init_event
 /// [`App::init_state`]: Self::init_state
+/// [`App::init_schedule`]: Self::init_schedule
+/// [`App::insert_schedule`]: Self::insert_schedule
+/// [`App::configure_schedule_order`]: Self::configure_schedule_order
+/// [`App::configure_sets`]: Self::configure_sets
 /// [`App::build`]: Self::build
 /// [`App::run_startup`]: Self::run_startup
 /// [`App::update`]: Self::update
@@ -244,15 +205,12 @@ impl App {
     /// [`State<T>`]: crate::app::states::State
     /// [`NextState<T>`]: crate::app::states::NextState
     pub fn insert_state<T: States>(&mut self, state: T) -> &mut Self {
-        self.configuration().not_ready();
         setup_states_schedules_and_systems(self, state);
         self
     }
 
     /// Inserts a new schedule under the provided label, overwriting any existing schedule with the same label.
     pub fn insert_schedule(&mut self, schedule: Schedule) -> &mut Self {
-        self.configuration().not_ready();
-
         if schedule.label().dyn_eq(&Startup) {
             self.startup_schedule = schedule;
         } else {
@@ -274,33 +232,7 @@ impl App {
     ///
     /// [`insert_schedule`]: crate::app::App::insert_schedule
     pub fn init_schedule(&mut self, label: impl ScheduleLabel) -> &mut Self {
-        if !label.dyn_eq(&Startup) && !self.schedules.iter().any(|s| s.label().dyn_eq(&label)) {
-            self.schedules.push(Schedule::new(label));
-        }
-
-        self
-    }
-
-    /// Returns a reference to the [`Schedule`] with the provided `label` if it exists.
-    ///
-    /// [`Schedule`]: crate::app::schedule::Schedule
-    pub fn get_schedule(&self, label: impl ScheduleLabel) -> Option<&Schedule> {
-        if label.dyn_eq(&Startup) {
-            Some(&self.startup_schedule)
-        } else {
-            self.schedules.iter().find(|s| s.label().dyn_eq(&label))
-        }
-    }
-
-    /// Returns a mutable reference to the [`Schedule`] with the provided `label` if it exists.
-    ///
-    /// [`Schedule`]: crate::app::schedule::Schedule
-    pub fn get_schedule_mut(&mut self, label: impl ScheduleLabel) -> Option<&mut Schedule> {
-        if label.dyn_eq(&Startup) {
-            Some(&mut self.startup_schedule)
-        } else {
-            self.schedules.iter_mut().find(|s| s.label().dyn_eq(&label))
-        }
+        self.edit_schedule(label, |_| {})
     }
 
     /// Runs function `f` with the [`Schedule`] associated with `label`.
@@ -329,13 +261,34 @@ impl App {
         self
     }
 
+    /// Returns a reference to the [`Schedule`] with the provided `label` if it exists.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    pub fn get_schedule(&self, label: impl ScheduleLabel) -> Option<&Schedule> {
+        if label.dyn_eq(&Startup) {
+            Some(&self.startup_schedule)
+        } else {
+            self.schedules.iter().find(|s| s.label().dyn_eq(&label))
+        }
+    }
+
+    /// Returns a mutable reference to the [`Schedule`] with the provided `label` if it exists.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    pub fn get_schedule_mut(&mut self, label: impl ScheduleLabel) -> Option<&mut Schedule> {
+        if label.dyn_eq(&Startup) {
+            Some(&mut self.startup_schedule)
+        } else {
+            self.schedules.iter_mut().find(|s| s.label().dyn_eq(&label))
+        }
+    }
+
     /// Configures one or more system sets in `schedule`.
     pub fn configure_sets(
         &mut self,
         schedule: impl ScheduleLabel,
         sets: impl IntoSystemSetConfigs,
     ) -> &mut Self {
-        self.configuration().not_ready();
         self.edit_schedule(schedule, |schedule| {
             schedule.configure_sets(sets);
         })
@@ -343,16 +296,67 @@ impl App {
 
     /// Adds a topological ordering constraint requiring schedule `before` to execute prior to
     /// schedule `after` each frame.
+    ///
+    /// Does nothing if an identical constraint already exists.
+    ///
+    /// See [`remove_schedule_order`] to remove an existing ordering constraint.
+    ///
+    /// [`remove_schedule_order`]: crate::app::App::remove_schedule_order
     pub fn configure_schedule_order(
         &mut self,
         before: impl ScheduleLabel,
         after: impl ScheduleLabel,
     ) -> &mut Self {
-        self.configuration().not_ready();
-        self.schedule_order_constraints.push(ScheduleConstraint {
-            before: Box::new(before),
-            after: Box::new(after),
-        });
+        let already_exists = self
+            .schedule_order_constraints
+            .iter()
+            .any(|c| c.before.dyn_eq(&before) && c.after.dyn_eq(&after));
+
+        if !already_exists {
+            self.schedule_order_constraints.push(ScheduleConstraint {
+                before: Box::new(before),
+                after: Box::new(after),
+            });
+            self.configuration_context.schedules_sorted = false;
+        }
+
+        self
+    }
+
+    /// Removes a topological ordering constraint requiring schedule `before` to execute prior to
+    /// schedule `after`.
+    ///
+    /// Does nothing if the constraint does not exist.
+    ///
+    /// See [`configure_schedule_order`] to add an ordering constraint.
+    ///
+    /// [`configure_schedule_order`]: crate::app::App::configure_schedule_order
+    pub fn remove_schedule_order(
+        &mut self,
+        before: impl ScheduleLabel,
+        after: impl ScheduleLabel,
+    ) -> &mut Self {
+        let prev_len = self.schedule_order_constraints.len();
+        self.schedule_order_constraints
+            .retain(|c| !(c.before.dyn_eq(&before) && c.after.dyn_eq(&after)));
+
+        if self.schedule_order_constraints.len() != prev_len {
+            self.configuration_context.schedules_sorted = false;
+        }
+
+        self
+    }
+
+    /// Removes all topological ordering constraints involving the provided `label`.
+    pub fn clear_schedule_order(&mut self, label: impl ScheduleLabel) -> &mut Self {
+        let prev_len = self.schedule_order_constraints.len();
+        self.schedule_order_constraints
+            .retain(|c| !(c.before.dyn_eq(&label) || c.after.dyn_eq(&label)));
+
+        if self.schedule_order_constraints.len() != prev_len {
+            self.configuration_context.schedules_sorted = false;
+        }
+
         self
     }
 
@@ -362,7 +366,6 @@ impl App {
         schedule: impl ScheduleLabel,
         systems: impl IntoSystemConfigs<M>,
     ) -> &mut Self {
-        self.configuration().not_ready();
         self.edit_schedule(schedule, |schedule| {
             schedule.add_systems(systems);
         })
@@ -373,7 +376,6 @@ impl App {
     /// [`PluginGroup`]: crate::app::plugin::PluginGroup
     /// [`App`]: crate::app::App
     pub fn add_plugins(&mut self, plugins: impl PluginGroup) -> &mut Self {
-        self.configuration().not_ready();
         self.configuration().building_plugins = true;
         plugins.build().finish(self);
         self.configuration().building_plugins = false;
@@ -396,20 +398,6 @@ impl App {
         self.configuration_ref().is_building_plugins()
     }
 
-    /// Returns `true` if [`App::build`] has completed.
-    ///
-    /// [`App::build`]: Self::build
-    pub fn is_built(&self) -> bool {
-        self.configuration_ref().built
-    }
-
-    /// Returns `true` if [`App::run_startup`] has already executed.
-    ///
-    /// [`App::run_startup`]: Self::run_startup
-    pub fn ran_startup(&self) -> bool {
-        self.configuration_ref().ran_startup
-    }
-
     /// Registers an [`Event`] type `T`, inserting its double-buffered resource
     /// so systems can use [`EventWriter<T>`] and [`EventReader<T>`].
     ///
@@ -421,7 +409,6 @@ impl App {
     /// [`EventReader<T>`]: crate::ecs::events::EventReader
     /// [`App`]: crate::app::App
     pub fn init_event<T: Event>(&mut self) -> &mut Self {
-        self.configuration().not_ready();
         if self.world.contains_resource::<EventBuffer<T>>() {
             panic!(
                 "EventAlreadyInitializedError\n\
@@ -434,16 +421,14 @@ impl App {
         self
     }
 
-    /// Finalizes the [`App`] by resolving schedule ordering (and draining consumed schedule
-    /// ordering constraints), initializing all registered [`Schedule`]s, and registering
-    /// component removal tracking buffers.
+    /// Builds the [`App`] by resolving schedule ordering, initializing all registered
+    /// [`Schedule`]s, and registering component removal tracking buffers on the initial build.
     ///
     /// See [`Schedule::initialize`] for details on how each schedule's systems, [`SystemSet`]
     /// constraints, condition guard nodes, and rebuild metadata are processed.
     ///
     /// # Panics
-    /// Panics if called while building a [`Plugin`] inside [`App::add_plugins`], or if
-    /// [`App::build`] has already been called.
+    /// Panics if called while building a [`Plugin`] inside [`App::add_plugins`].
     ///
     /// [`App`]: crate::app::App
     /// [`Schedule`]: crate::app::schedule::Schedule
@@ -451,7 +436,6 @@ impl App {
     /// [`SystemSet`]: crate::app::system::system_set::SystemSet
     /// [`Plugin`]: crate::app::plugin::Plugin
     /// [`App::add_plugins`]: Self::add_plugins
-    /// [`App::build`]: Self::build
     pub fn build(&mut self) -> &mut Self {
         if self.is_building_plugins() {
             panic!(
@@ -459,28 +443,18 @@ impl App {
                 Details: App::build() was called while building plugins"
             );
         }
-        self.configuration().not_ready();
         self.build_everything();
         *APP_BUILT.write() = true;
-        self.configuration().built = true;
         self
     }
 
-    /// Executes the [`Startup`] schedule once.
-    ///
-    /// Must be called after [`App::build`] and before [`App::update`] when driving the [`App`]
-    /// manually.
+    /// Executes the [`Startup`] schedule.
     ///
     /// # Panics
-    /// Panics if called while building a [`Plugin`] inside [`App::add_plugins`], before [`App::build`], or if
-    /// [`App::run_startup`] has already been called.
+    /// Panics if called while building a [`Plugin`] inside [`App::add_plugins`].
     ///
     /// [`Startup`]: crate::app::schedule::Startup
-    /// [`App::build`]: Self::build
-    /// [`App::update`]: Self::update
-    /// [`App`]: crate::app::App
-    /// [`Plugin::build`]: crate::app::plugin::Plugin::build
-    /// [`App::run_startup`]: Self::run_startup
+    /// [`Plugin`]: crate::app::plugin::Plugin
     /// [`App::add_plugins`]: Self::add_plugins
     pub fn run_startup(&mut self) -> &mut Self {
         if self.is_building_plugins() {
@@ -489,31 +463,24 @@ impl App {
                 Details: App::run_startup() was called while building plugins"
             );
         }
-        self.configuration().built();
-        if self.configuration().ran_startup {
-            panic!(
-                "AppLifecycleError\n\
-                Details: Startup schedule has already executed"
-            );
-        }
         self.startup_schedule.run(&mut self.world);
-        self.configuration().ran_startup = true;
         self
     }
 
-    /// Advances the [`App`] by a single frame: synchronizes frame state, runs all scheduled frame
-    /// [`Schedule`]s in topological order, flushes queued commands and despawns, and swaps
-    /// double-buffered event and reactivity queues.
+    /// Advances the [`App`] by a single frame: ensures schedules are topologically sorted,
+    /// synchronizes frame state, runs all scheduled frame [`Schedule`]s in order, flushes queued
+    /// commands and despawns, and swaps event queues and reactivity states.
+    ///
+    /// Does not execute the [`Startup`] schedule; call [`App::run_startup`] for that.
     ///
     /// # Panics
-    /// Panics if called while building a [`Plugin`] inside [`App::add_plugins`], before [`App::build`], or before
-    /// [`App::run_startup`].
+    /// Panics if called while building a [`Plugin`] inside [`App::add_plugins`].
     ///
     /// [`App`]: crate::app::App
     /// [`Schedule`]: crate::app::schedule::Schedule
-    /// [`Plugin::build`]: crate::app::plugin::Plugin::build
-    /// [`App::build`]: Self::build
+    /// [`Startup`]: crate::app::schedule::Startup
     /// [`App::run_startup`]: Self::run_startup
+    /// [`Plugin::build`]: crate::app::plugin::Plugin::build
     /// [`App::add_plugins`]: Self::add_plugins
     pub fn update(&mut self) {
         if self.is_building_plugins() {
@@ -522,8 +489,11 @@ impl App {
                 Details: App::update() was called while building plugins"
             );
         }
-        self.configuration().built();
-        self.configuration().ran_startup();
+
+        if !self.configuration_context.is_schedules_sorted() {
+            self.configure_schedules();
+        }
+
         self.world_mut().start_frame_sync();
         for schedule in self.schedules.iter_mut() {
             schedule.run(&mut self.world);
@@ -562,8 +532,8 @@ impl App {
     /// Replaces the runner callback invoked by [`App::run`].
     ///
     /// [`App::run`]: Self::run
-    pub fn set_runner(&mut self, function: impl FnOnce(&mut App) + 'static) -> &mut Self {
-        self.runner_fn = Box::new(function);
+    pub fn set_runner(&mut self, f: impl FnOnce(&mut App) + 'static) -> &mut Self {
+        self.runner_fn = Box::new(f);
         self
     }
 
@@ -708,8 +678,9 @@ impl App {
     fn build_everything(&mut self) {
         self.configure_schedules();
         self.configure_systems();
-        register_removal_tracking_buffers(self.world_mut());
-        self.schedule_order_constraints.clear();
+        if !*APP_BUILT.read() {
+            register_removal_tracking_buffers(self.world_mut());
+        }
     }
 
     fn configure_systems(&mut self) {
@@ -717,7 +688,6 @@ impl App {
         self.schedules
             .iter_mut()
             .for_each(|schedule| schedule.initialize());
-        self.configuration().systems_processed = true;
     }
 
     fn configure_schedules(&mut self) {
@@ -725,7 +695,7 @@ impl App {
             std::mem::take(&mut self.schedules),
             &self.schedule_order_constraints,
         );
-        self.configuration().schedules_processed = true;
+        self.configuration().schedules_sorted = true;
     }
 }
 

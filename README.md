@@ -1,4 +1,4 @@
-# avilex
+# Avilex
 
 [![License](https://img.shields.io/badge/license-MIT%2FApache-blue.svg)](https://github.com/ArjitSinghLodhi/avilex#license)
 [![Crates.io](https://img.shields.io/crates/v/avilex.svg)](https://crates.io/crates/avilex)
