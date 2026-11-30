@@ -275,3 +275,43 @@ fn panic_on_disabling_missing_plugin() {
 fn panic_on_invalid_ordering_target() {
     let _ = PluginGroupBuilder::start::<GroupA>().add_before::<PluginB, PluginA>(PluginA);
 }
+
+#[test_fork::test]
+fn nested_add_plugins() {
+    struct OuterPlugin;
+    impl Plugin for OuterPlugin {
+        fn build(&self, app: &mut App) {
+            assert!(
+                app.is_building_plugins(),
+                "is_building_plugins should be true when OuterPlugin starts building"
+            );
+
+            app.add_plugins(InnerPlugin);
+
+            assert!(
+                app.is_building_plugins(),
+                "is_building_plugins should remain true after nested add_plugins call"
+            );
+        }
+    }
+
+    struct InnerPlugin;
+    impl Plugin for InnerPlugin {
+        fn build(&self, app: &mut App) {
+            assert!(
+                app.is_building_plugins(),
+                "is_building_plugins should be true inside nested InnerPlugin"
+            );
+        }
+    }
+
+    let mut app = App::new();
+    assert!(!app.is_building_plugins());
+
+    app.add_plugins(OuterPlugin);
+
+    assert!(
+        !app.is_building_plugins(),
+        "is_building_plugins should reset to false after outer add_plugins finishes"
+    );
+}

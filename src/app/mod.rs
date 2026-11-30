@@ -376,9 +376,13 @@ impl App {
     /// [`PluginGroup`]: crate::app::plugin::PluginGroup
     /// [`App`]: crate::app::App
     pub fn add_plugins(&mut self, plugins: impl PluginGroup) -> &mut Self {
-        self.configuration().building_plugins = true;
+        let config = self.configuration();
+        let already_building = config.building_plugins;
+        config.building_plugins = true;
         plugins.build().finish(self);
-        self.configuration().building_plugins = false;
+        if !already_building {
+            self.configuration().building_plugins = false;
+        }
         self
     }
 

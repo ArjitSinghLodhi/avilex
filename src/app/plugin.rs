@@ -578,3 +578,7 @@ impl_plugin_group_tuple!(A, B, C, D, E);
 impl_plugin_group_tuple!(A, B, C, D, E, F);
 impl_plugin_group_tuple!(A, B, C, D, E, F, G);
 impl_plugin_group_tuple!(A, B, C, D, E, F, G, H);
+impl_plugin_group_tuple!(A, B, C, D, E, F, G, H, I);
+impl_plugin_group_tuple!(A, B, C, D, E, F, G, H, I, J);
+impl_plugin_group_tuple!(A, B, C, D, E, F, G, H, I, J, K);
+impl_plugin_group_tuple!(A, B, C, D, E, F, G, H, I, J, K, L);
