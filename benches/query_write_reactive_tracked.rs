@@ -57,7 +57,7 @@ fn bench_tracked_but_unfiltered(
 }
 
 fn bench_tracked_and_filtered(
-    mut query_reactive: Query<(&mut Position, &Velocity), Changed<Position>>,
+    mut query_reactive: Query<(ChangedRefMut<Position>, &Velocity)>,
     state: Res<BenchState>,
 ) {
     if !state.initialized {
@@ -68,7 +68,10 @@ fn bench_tracked_and_filtered(
 
     c.bench_function("tracked_and_filtered_write", |b| {
         b.iter(|| {
-            for (mut pos, vel) in query_reactive.iter_mut() {
+            for (mut pos, vel) in query_reactive
+                .iter_mut()
+                .filter(|(pos, _)| pos.is_changed())
+            {
                 pos.x += vel.x;
                 pos.y += vel.y;
                 pos.z += vel.z;

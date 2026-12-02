@@ -188,27 +188,28 @@ impl App {
             .any(|schedule| schedule.label().dyn_eq(label))
     }
 
-    /// Initializes a [`States`] machine of type `T` using `T::default()` and registers its
-    /// [`State<T>`] and [`NextState<T>`] resources along with transition systems.
+    /// Initializes a [`States`] machine of type `T` using `T::default()` if one is not already
+    /// present, registering its [`State<T>`] and [`NextState<T>`] resources along with transition
+    /// systems.
     ///
     /// [`States`]: crate::app::states::States
     /// [`State<T>`]: crate::app::states::State
     /// [`NextState<T>`]: crate::app::states::NextState
     pub fn init_state<T: States + Default>(&mut self) -> &mut Self {
-        self.insert_state(T::default())
+        setup_states_schedules_and_systems(self, T::default(), false);
+        self
     }
 
-    /// Inserts a [`States`] machine initialized to `state` and registers its [`State<T>`] and
-    /// [`NextState<T>`] resources along with transition schedules and systems.
+    /// Inserts a [`States`] machine initialized to `state`, overwriting any existing [`State<T>`]
+    /// and [`NextState<T>`] resources and registering its transition systems.
     ///
     /// [`States`]: crate::app::states::States
     /// [`State<T>`]: crate::app::states::State
     /// [`NextState<T>`]: crate::app::states::NextState
     pub fn insert_state<T: States>(&mut self, state: T) -> &mut Self {
-        setup_states_schedules_and_systems(self, state);
+        setup_states_schedules_and_systems(self, state, true);
         self
     }
-
     /// Inserts a new schedule under the provided label, overwriting any existing schedule with the same label.
     pub fn insert_schedule(&mut self, schedule: Schedule) -> &mut Self {
         if schedule.label().dyn_eq(&Startup) {

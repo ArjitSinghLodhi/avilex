@@ -97,7 +97,11 @@ fn state_transition_system<T: States>(
     }
 }
 
-pub(crate) fn setup_states_schedules_and_systems<T: States>(app: &mut App, state: T) {
+pub(crate) fn setup_states_schedules_and_systems<T: States>(
+    app: &mut App,
+    state: T,
+    overwrite: bool,
+) {
     let new_sys = SystemNode::new(IntoSystem::into_system(state_transition_system::<T>));
     if !app.world().contains_resource::<StateTransitionSystems>() {
         app.world().insert_resource(StateTransitionSystems {
@@ -109,17 +113,20 @@ pub(crate) fn setup_states_schedules_and_systems<T: States>(app: &mut App, state
         if systems
             .systems
             .iter()
-            .all(|sys| !sys.system().identity().dyn_system_eq(&*new_identity))
+            .all(|sys| !sys.system().identity().dyn_system_eq(new_identity))
         {
             systems.systems.push(new_sys);
         }
     }
-    app.insert_resource(State {
-        current: state.clone(),
-        last: state.clone(),
-        just_changed: false,
-    })
-    .insert_resource(NextState::<T> { state: None });
+
+    if overwrite || !app.world().contains_resource::<State<T>>() {
+        app.insert_resource(State {
+            current: state.clone(),
+            last: state,
+            just_changed: false,
+        })
+        .insert_resource(NextState::<T> { state: None });
+    }
 }
 
 #[derive(Resource)]

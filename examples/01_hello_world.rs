@@ -5,5 +5,5 @@ fn main() {
 }
 
 fn hello_world_system() {
-    println!("Hello, world!");
+    println!("hello world");
 }

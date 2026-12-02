@@ -1,4 +1,26 @@
-#![doc = include_str!("../README.md")]
+//! # Avilex
+//!
+//! A deterministic, concurrent Entity Component System (ECS) framework for Rust, built around
+//! dense archetype storage, Rayon parallelism, and out-of-band parallel handles.
+//!
+//! ## Quick Start
+//!
+//! ```rust
+//! use avilex::prelude::*;
+//!
+//! fn main() {
+//!     App::new()
+//!         .add_systems(Update, hello_world_system)
+//!         .run();
+//! }
+//!
+//! fn hello_world_system() {
+//!     println!("hello world");
+//! }
+//! ```
+//!
+//! See the modules below for full API documentation.
+
 #![cfg_attr(docsrs, feature(doc_cfg))]
 #![deny(rustdoc::broken_intra_doc_links)]
 #![deny(missing_docs)]
