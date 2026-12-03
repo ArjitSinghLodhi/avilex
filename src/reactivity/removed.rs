@@ -36,7 +36,7 @@ pub(crate) static REMOVAL_TRACKED_COMPS: Mutex<
     IndexMap<TypeId, RemovalTrackedMeta, FxBuildHasher>,
 > = Mutex::new(IndexMap::with_hasher(FxBuildHasher));
 
-fn register_removal_tracking_comp<T: Component>() {
+pub(crate) fn register_removal_tracking_comp<T: Component>() {
     let mut tracked = REMOVAL_TRACKED_COMPS.lock();
     let component_id = TypeId::of::<T>();
     if tracked.contains_key(&component_id) {

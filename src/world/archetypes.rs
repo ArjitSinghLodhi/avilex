@@ -18,7 +18,7 @@ use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::{
     component::bundle::ComponentBundle, ecs::component::Component, entity::Entity,
-    reactivity::TRACKED_COMPONENTS,
+    reactivity::TRACKED_COMPONENTS, world::ENTITIES_SPAWNED,
 };
 
 pub(crate) trait AnyColumn: Any {
@@ -263,6 +263,7 @@ impl Archetype {
         columns: Arc<IndexMap<TypeId, ComponentColumn, FxBuildHasher>>,
         type_names: IndexSet<&'static str, FxBuildHasher>,
     ) -> Self {
+        *ENTITIES_SPAWNED.write() = true;
         Self {
             id,
             types,

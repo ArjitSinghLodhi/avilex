@@ -153,3 +153,19 @@ fn test_runner_removals(app: &mut App) {
     app.update();
     app.update();
 }
+
+#[test_fork::test]
+#[should_panic(expected = "AvilexLazyReactivityViolation")]
+fn test_register_trackers_after_app_built_panic() {
+    let mut app = App::new();
+    app.build();
+    app.register_removal_trackers::<Position>();
+}
+
+#[test_fork::test]
+#[should_panic(expected = "AvilexLazyReactivityViolation")]
+fn test_register_trackers_after_entity_spawned_panic() {
+    let mut app = App::new();
+    app.world_mut().spawn(Position { x: 10.0, y: 10.0 });
+    app.register_removal_trackers::<Position>();
+}

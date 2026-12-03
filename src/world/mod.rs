@@ -1,5 +1,6 @@
 pub(crate) mod archetypes;
 
+use parking_lot::RwLock;
 use rustc_hash::FxHashMap;
 use std::{
     any::{Any, TypeId, type_name},
@@ -37,6 +38,8 @@ use crate::{
     system::{SystemAccessMeta, SystemParam},
     world::archetypes::ArchetypeManager,
 };
+
+pub(crate) static ENTITIES_SPAWNED: RwLock<bool> = RwLock::new(false);
 
 /// The central ECS storage container holding all [`Entity`] archetypes, global [`Resource`]s,
 /// component lifecycle hooks, and deferred [`Commands`] queues.
@@ -321,7 +324,7 @@ impl World {
     /// [`RemovedComponents`]: crate::reactivity::removed::RemovedComponents
     /// [`App::build`]: crate::app::App::build
     pub fn register_removal_trackers<T: Component>(&self) {
-        crate::reactivity::removed::register_removal_tracking_buffers(self);
+        crate::reactivity::removed::register_removal_tracking_comp::<T>();
     }
 
     /// Synchronizes world state at the beginning of a frame before any schedules execute,
@@ -340,15 +343,12 @@ impl World {
         if !tracked_comps.is_empty() {
             for archetype in self.archetypes_manager.iter_archetypes() {
                 let archetype_lock = archetype.lock();
-                unsafe {
-                    for meta_list in tracked_comps.values() {
-                        for meta in meta_list {
-                            if let Some(marker_column) = archetype_lock.columns.get(&meta.marker_id)
-                            {
-                                let mut guard = marker_column.data.write();
-                                let raw_any = guard.as_any_mut();
-                                (meta.clear_column_states)(raw_any);
-                            }
+                for meta_list in tracked_comps.values() {
+                    for meta in meta_list {
+                        if let Some(marker_column) = archetype_lock.columns.get(&meta.marker_id) {
+                            let mut guard = marker_column.data.write();
+                            let raw_any = guard.as_any_mut();
+                            (meta.clear_column_states)(raw_any);
                         }
                     }
                 }

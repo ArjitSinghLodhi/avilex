@@ -302,34 +302,52 @@ fn complex_added_filter_verify_frame_3(
 
 #[test_fork::test]
 fn test_complex_added_combinator_filters() {
-    let mut app = App::new();
-    app.insert_resource(FrameCounter { current_frame: 0 })
-        .add_systems(Startup, setup_double_buffer_entities);
-    app.add_systems(
-        Update,
-        (
-            increment_frame_system,
-            apply_frame_1_mutations.run_if(|counter: ParallelResourceAccessor<FrameCounter>| {
-                counter.scope(|c| c.current_frame == 1)
-            }),
-            complex_added_filter_verify_frame_1.run_if(
-                |counter: ParallelResourceAccessor<FrameCounter>| {
-                    counter.scope(|c| c.current_frame == 1)
-                },
-            ),
-            complex_added_filter_verify_frame_2.run_if(
-                |counter: ParallelResourceAccessor<FrameCounter>| {
-                    counter.scope(|c| c.current_frame == 2)
-                },
-            ),
-            complex_added_filter_verify_frame_3.run_if(
-                |counter: ParallelResourceAccessor<FrameCounter>| {
-                    counter.scope(|c| c.current_frame == 3)
-                },
-            ),
+    App::new()
+        .insert_resource(FrameCounter { current_frame: 0 })
+        .add_systems(Startup, setup_double_buffer_entities)
+        .add_systems(
+            Update,
+            (
+                increment_frame_system,
+                apply_frame_1_mutations.run_if(
+                    |counter: ParallelResourceAccessor<FrameCounter>| {
+                        counter.scope(|c| c.current_frame == 1)
+                    },
+                ),
+                complex_added_filter_verify_frame_1.run_if(
+                    |counter: ParallelResourceAccessor<FrameCounter>| {
+                        counter.scope(|c| c.current_frame == 1)
+                    },
+                ),
+                complex_added_filter_verify_frame_2.run_if(
+                    |counter: ParallelResourceAccessor<FrameCounter>| {
+                        counter.scope(|c| c.current_frame == 2)
+                    },
+                ),
+                complex_added_filter_verify_frame_3.run_if(
+                    |counter: ParallelResourceAccessor<FrameCounter>| {
+                        counter.scope(|c| c.current_frame == 3)
+                    },
+                ),
+            )
+                .chain(),
         )
-            .chain(),
-    );
-    app.set_runner(test_runner_double_buffered);
-    app.run();
+        .set_runner(test_runner_double_buffered)
+        .run();
+}
+
+#[test_fork::test]
+#[should_panic(expected = "AvilexLazyReactivityViolation")]
+fn test_register_trackers_after_app_built_panic() {
+    let mut app = App::new();
+    app.build();
+    app.register_added_trackers::<Position>();
+}
+
+#[test_fork::test]
+#[should_panic(expected = "AvilexLazyReactivityViolation")]
+fn test_register_trackers_after_entity_spawned_panic() {
+    let mut app = App::new();
+    app.world_mut().spawn(Position { x: 10.0, y: 10.0 });
+    app.register_added_trackers::<Position>();
 }

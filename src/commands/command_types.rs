@@ -780,7 +780,7 @@ fn initialize_spawn_states(
     for meta_list in tracked_components_guard.values() {
         for meta in meta_list {
             if let Some(marker_column) = columns.get(&meta.marker_id) {
-                unsafe { (meta.push_default_marker)(marker_column) };
+                (meta.push_default_marker)(marker_column);
             }
         }
     }
@@ -816,7 +816,7 @@ unsafe fn migrate_addition_states(
                     if old_types.contains(&meta.marker_id) {
                         continue;
                     } else if let Some(marker_column) = new_cols.get(&meta.marker_id) {
-                        unsafe { (meta.push_default_marker)(marker_column) };
+                        (meta.push_default_marker)(marker_column);
                     }
                 }
             }
