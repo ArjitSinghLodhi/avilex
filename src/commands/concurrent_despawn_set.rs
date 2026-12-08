@@ -30,7 +30,6 @@ impl ConcurrentBitSet {
 
     pub(crate) fn insert(&self, item: Entity) -> bool {
         let value: u32 = item.registry_index();
-        std::mem::forget(item);
         let word_idx = (value >> 6) as usize;
         let bit_shift = value & 63;
         let mask = 1 << bit_shift;
@@ -88,7 +87,11 @@ impl ConcurrentBitSet {
 
         let word_ref = unsafe { &*leaf_chunk_ptr.add(leaf_idx) };
         let previous = word_ref.fetch_or(mask, Ordering::AcqRel);
-        (previous & mask) != 0
+        let present_before = (previous & mask) != 0;
+        if !present_before {
+            std::mem::forget(item);
+        }
+        present_before
     }
 
     pub(crate) fn contains(&self, item: &Entity) -> bool {

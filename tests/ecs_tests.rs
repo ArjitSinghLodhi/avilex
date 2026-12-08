@@ -181,3 +181,19 @@ fn test_commands_queue_with_parallel() {
     app.set_runner(test_runner_once);
     app.run();
 }
+
+#[test_fork::test]
+fn test_scheduling_entity_double_despawn() {
+    App::new()
+        .add_systems(Startup, spawn_entity)
+        .add_systems(Update, double_despawn)
+        .run();
+}
+
+fn spawn_entity(commands: Commands) {
+    commands.spawn(TagA);
+}
+
+fn double_despawn(entity: Single<Entity, With<TagA>>, commands: Commands) {
+    commands.entity(&entity).despawn().despawn();
+}

@@ -18,7 +18,7 @@ impl Children {
         for child in children_to_clear {
             let mut child_still_exists = false;
             {
-                if world.entity(&child).get::<ChildOf>().is_some() {
+                if world.entity(&child).contains_component::<ChildOf>() {
                     child_still_exists = true;
                 }
             }
