@@ -5,6 +5,7 @@ edition = "2024"
 description = "A concurrent ECS application framework"
 readme = "README.md"
 repository = "https://github.com/ArjitSinghLodhi/avilex"
+documentation = "https://docs.rs/avilex/0.1.0/avilex"
 license = "MIT OR Apache-2.0"
 keywords = ["ecs", "archetype", "framework", "parallel", "concurrency"]
 categories = ["development-tools"]

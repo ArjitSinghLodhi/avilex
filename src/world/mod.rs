@@ -24,7 +24,7 @@ use crate::{
         hooks::{ComponentHooksRegisterer, ComponentHooksRegistry},
     },
     ecs::query::ParallelQueryAccessor,
-    entity::{ENTITY_HANDLE_COUNT_REGISTRY, Entity, EntityMut, EntityRef},
+    entity::{Entity, EntityMut, EntityRef},
     events::{
         Event, EventReader, EventWriter, ParallelEventReader, ParallelEventWriter, TRACKED_EVENTS,
     },
@@ -86,14 +86,30 @@ impl World {
     }
 
     /// Returns `true` if a thread-safe [`Resource`] of type `T` currently exists in the world.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
     pub fn contains_resource<T: Resource + Send + Sync>(&self) -> bool {
         self.resources.contains_resource::<T>()
+    }
+
+    /// Initializes a thread-safe [`Resource`] of type `T` with its [`Default`] value if it does
+    /// not already exist in the world.
+    ///
+    /// Because concurrent resources use internal synchronization, this only requires `&self`.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
+    pub fn init_resource<T: Resource + Send + Sync + Default>(&self) {
+        if !self.contains_resource::<T>() {
+            self.insert_resource(T::default());
+        }
     }
 
     /// Inserts a thread-safe [`Resource`] of type `T` into the world.
     ///
     /// If a resource of type `T` already existed, it is replaced and the previous value is returned.
     /// Because concurrent resources use internal synchronization, this only requires `&self`.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
     pub fn insert_resource<T: Resource + Send + Sync>(&self, resource: T) -> Option<T> {
         self.resources.insert_resource(resource)
     }
@@ -154,16 +170,33 @@ impl World {
     }
 
     /// Returns `true` if a main-thread (`NonSend`) [`Resource`] of type `T` exists in the world.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
     pub fn contains_non_send_resource<T: Resource>(&self) -> bool {
         self.non_send_resources.contains_key(&TypeId::of::<T>())
     }
 
+    /// Initializes a main-thread (`NonSend`) [`Resource`] of type `T` with its [`Default`] value
+    /// if it does not already exist in the world.
+    ///
+    /// Unlike [`World::init_resource`], `T` does not need to implement [`Send`] or [`Sync`].
+    /// Requires `&mut self` to guarantee exclusive main-thread access.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
+    /// [`World::init_resource`]: Self::init_resource
+    pub fn init_non_send_resource<T: Resource + Default>(&mut self) {
+        if !self.contains_non_send_resource::<T>() {
+            self.insert_non_send_resource(T::default());
+        }
+    }
+
     /// Inserts a main-thread (`NonSend`) [`Resource`] of type `T` into the world.
     ///
-    /// Unlike [`World::insert_resource`], `T` does not need to implement `Send` or `Sync`. Requires
-    /// `&mut self` to guarantee exclusive main-thread access. Returns the previous value if one
-    /// was already present.
+    /// Unlike [`World::insert_resource`], `T` does not need to implement [`Send`] or [`Sync`].
+    /// Requires `&mut self` to guarantee exclusive main-thread access. Returns the previous value
+    /// if one was already present.
     ///
+    /// [`Resource`]: crate::ecs::resources::Resource
     /// [`World::insert_resource`]: Self::insert_resource
     pub fn insert_non_send_resource<T: Resource>(&mut self, resource: T) -> Option<T> {
         let type_id = std::any::TypeId::of::<T>();
@@ -255,14 +288,16 @@ impl World {
     pub fn apply_queue_commands(&mut self) {
         let queue_write_arc = self.command_buffer.queue_write.clone();
         let queue_apply_arc = self.command_buffer.queue_apply.clone();
+        let mut queue_apply_guard = queue_apply_arc.write();
+        let mut queue_write_upgradeable_read = queue_write_arc.upgradable_read();
         loop {
-            let mut queue_apply_guard = queue_apply_arc.write();
             {
-                let mut queue_write_guard = queue_write_arc.write();
-                std::mem::swap(&mut *queue_write_guard, &mut *queue_apply_guard);
+                queue_write_upgradeable_read.with_upgraded(|queue_write_mut_guard| {
+                    std::mem::swap(&mut *queue_write_mut_guard, &mut *queue_apply_guard);
+                })
             }
             queue_apply_guard.apply(self);
-            if queue_write_arc.read().is_empty() {
+            if queue_write_upgradeable_read.is_empty() {
                 break;
             }
         }
@@ -317,11 +352,11 @@ impl World {
         crate::reactivity::added::register_added_tracked_component::<T>();
     }
 
-    /// Enables [`RemovedComponents`] tracking for component `T`.
+    /// Enables [`RemovedComponentsBuffer`] tracking for component `T`.
     ///
     /// Call this before [`App::build`] if `T` isn't already tracked automatically.
     ///
-    /// [`RemovedComponents`]: crate::reactivity::removed::RemovedComponents
+    /// [`RemovedComponentsBuffer`]: crate::reactivity::removed::RemovedComponentsBuffer
     /// [`App::build`]: crate::app::App::build
     pub fn register_removal_trackers<T: Component>(&self) {
         crate::reactivity::removed::register_removal_tracking_comp::<T>();
@@ -579,12 +614,7 @@ impl World {
     /// [`Entity`]: Entity
     /// [`Commands`]: Commands
     pub fn despawn(&mut self, entity: Entity) {
-        if self.command_buffer.despawns.remove(&entity) {
-            unsafe {
-                (*ENTITY_HANDLE_COUNT_REGISTRY.get_ptr(entity.registry_index() as usize))
-                    .decrement();
-            }
-        }
+        self.command_buffer.despawns.remove(&entity);
         let cmd = DespawnCommand { entity };
         cmd.apply(self);
     }
@@ -600,7 +630,7 @@ impl World {
     pub unsafe fn non_send_resource_mut_unsafe<'w, T: Resource>(&'w self) -> NonSendResMut<'w, T> {
         unsafe { self.get_non_send_resource_mut_unsafe::<T>() }.unwrap_or_else(|| {
             panic!(
-                "NonSendResResourceMissingError\n\
+                "NonSendResMutResourceMissingError\n\
                 Name: {}",
                 type_name::<T>()
             );

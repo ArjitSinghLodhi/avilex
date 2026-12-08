@@ -271,7 +271,7 @@ impl Schedule {
         self.dirty = false;
     }
 
-    /// Builds the schedule if needed and executes all of its systems on `world` using the configured [`SystemExecutor`].
+    /// Initializes the schedule if needed and executes all of its systems on `world` using the configured [`SystemExecutor`].
     ///
     /// [`SystemExecutor`]: crate::app::schedule::SystemExecutor
     pub fn run(&mut self, world: &mut World) {

@@ -131,7 +131,7 @@ pub struct App {
     registered_plugins: FxHashSet<TypeId>,
     startup_schedule: Schedule,
     schedules: Vec<Schedule>,
-    pub(crate) schedule_order_constraints: Vec<ScheduleConstraint>,
+    schedule_order_constraints: Vec<ScheduleConstraint>,
     runner_fn: RunnerFn,
     configuration_context: ConfigurationContext,
 }
@@ -503,8 +503,8 @@ impl App {
         for schedule in self.schedules.iter_mut() {
             schedule.run(&mut self.world);
         }
-        self.world.apply_queue_commands();
-        self.world.apply_despawns();
+        self.world_mut().apply_queue_commands();
+        self.world_mut().apply_despawns();
         self.world_mut().end_of_frame_sync();
     }
 
@@ -556,13 +556,17 @@ impl App {
         self.insert_resource(SystemErrorHandler(handler))
     }
 
-    /// Initializes a thread-safe [`Resource`] of type `T` using `T::default()` and inserts it into
-    /// the [`World`].
+    /// Initializes a thread-safe [`Resource`] of type `T` with its [`Default`] value in the
+    /// underlying [`World`] if it does not already exist.
+    ///
+    /// Delegates to [`World::init_resource`].
     ///
     /// [`Resource`]: crate::ecs::resources::Resource
     /// [`World`]: crate::ecs::world::World
+    /// [`World::init_resource`]: crate::ecs::world::World::init_resource
     pub fn init_resource<T: Resource + Send + Sync + Default>(&mut self) -> &mut Self {
-        self.insert_resource(T::default())
+        self.world.init_resource::<T>();
+        self
     }
 
     /// Inserts a thread-safe [`Resource`] of type `T` into the [`World`], overwriting any existing
@@ -584,13 +588,19 @@ impl App {
         self
     }
 
-    /// Initializes a main-thread (`NonSend`) [`Resource`] of type `T` using `T::default()` and
-    /// inserts it into the [`World`].
+    /// Initializes a main-thread (`NonSend`) [`Resource`] of type `T` with its [`Default`] value
+    /// in the underlying [`World`] if it does not already exist.
+    ///
+    /// Unlike [`App::init_resource`], `T` does not need to implement [`Send`] or [`Sync`].
+    /// Delegates to [`World::init_non_send_resource`].
     ///
     /// [`Resource`]: crate::ecs::resources::Resource
     /// [`World`]: crate::ecs::world::World
+    /// [`App::init_resource`]: Self::init_resource
+    /// [`World::init_non_send_resource`]: crate::ecs::world::World::init_non_send_resource
     pub fn init_non_send_resource<T: Resource + Default>(&mut self) -> &mut Self {
-        self.insert_non_send_resource(T::default())
+        self.world.init_non_send_resource::<T>();
+        self
     }
 
     /// Inserts a main-thread (`NonSend`) [`Resource`] of type `T` into the [`World`], overwriting

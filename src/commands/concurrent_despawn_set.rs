@@ -140,7 +140,11 @@ impl ConcurrentBitSet {
 
         let word_ref = unsafe { &*leaf_chunk_ptr.add(leaf_idx) };
         let previous = word_ref.fetch_and(!mask, Ordering::AcqRel);
-        (previous & mask) != 0
+        let present_before = (previous & mask) != 0;
+        if present_before {
+            drop(Entity::new(value));
+        }
+        present_before
     }
 
     pub(crate) fn is_empty(&self) -> bool {

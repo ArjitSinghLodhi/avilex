@@ -55,7 +55,7 @@ Avilex isolates out-of-band coordination into thread-safe, thread-clonable handl
 
 * **`ParallelCommands`**
   - **Extraction:** Sourced using `world.par_commands()`.
-  - **Capabilities:** Invoking `.scope(|cmd| ...)` grants access to a standard command buffer. This allows background threads to safely queue structural mutations (spawning/despawning entities, adding/removing components, and deferring resource swaps) to be flushed during the next apply phase.
+  - **Capabilities:** Invoking `.scope(|cmd| ...)` grants access to standard `Commands`. This allows background threads to safely queue structural mutations (spawning/despawning entities, adding/removing components, and deferring resource swaps) to be flushed during the next apply phase.
 * **`ParallelEventWriter<T>` & `ParallelEventReader<T>`**
   - **Extraction:** Sourced using `world.par_event_writer::<T>()` and `world.par_event_reader::<T>()`.
   - **Capabilities:** Invoking `.scope(|writer| ...)` or `.scope(|reader| ...)` lets concurrent background workers read, iterate, or push events synchronously across parallel tasks.
@@ -63,7 +63,7 @@ Avilex isolates out-of-band coordination into thread-safe, thread-clonable handl
   - **Extraction:** Sourced using `world.par_resource_accessor::<T>()`.
   - **Capabilities:** Provides `.scope()`, `.scope_mut()`, `.scope_opt()`, and `.scope_mut_opt()` windows into global values. Supports direct structural management via `.insert_resource()` and `.remove_resource()`, and presence checks via `.is_present()`. Clone-safe.
 * **`ParallelQueryAccessor<Q, F>`**
-  - **Extraction:** Sourced using `world.par_query_accessor::<Q, F>()`. If the accessor is used to interact with any tracking data (e.g., `Changed<T>`, `Added<T>`, `ChangedRefMut<T>`, `AddedTracker<T>`), it must be called either before `app.build()` so the engine can automatically pre-register it by itself, or explicitly registered using the tracking registerers on App or World.
+  - **Extraction:** Sourced using `world.par_query_accessor::<Q, F>()`. If the accessor is used to interact with any tracking data (e.g., `Changed<T>`, `Added<T>`, `ChangedRefMut<T>`, `AddedTracker<T>`), it must be either sourced before `app.build()` so the engine can automatically pre-register trackers by itself, or explicitly register trackers using the tracking registerers on `App` or `World` before `app.build()`.
   - **Capabilities:** Opens read/write component data matrix structures (`Q: QueryData`) matching criteria filters (`F: QueryFilter`) for detached processing workers.
 
 ---
