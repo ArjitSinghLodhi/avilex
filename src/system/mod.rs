@@ -30,7 +30,7 @@ use crate::{
 ///
 /// [`SystemAccessMeta`]: crate::app::system::SystemAccessMeta
 /// [`TypeId`]: std::any::TypeId
-pub struct AccessHashSet<T: Eq + Hash> {
+pub(crate) struct AccessHashSet<T: Eq + Hash> {
     pub(crate) set: IndexSet<T, FxBuildHasher>,
 }
 
@@ -38,31 +38,25 @@ impl<T: Eq + Hash> AccessHashSet<T> {
     /// Creates an empty [`AccessHashSet`].
     ///
     /// [`AccessHashSet`]: Self
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             set: IndexSet::default(),
         }
     }
 
     /// Inserts `val` into the set, returning `true` if it was not already present.
-    pub fn insert(&mut self, val: T) -> bool {
+    pub(crate) fn insert(&mut self, val: T) -> bool {
         self.set.insert(val)
     }
 
     /// Returns `true` if the set contains `val`.
-    pub fn contains(&self, val: &T) -> bool {
+    pub(crate) fn contains(&self, val: &T) -> bool {
         self.set.contains(val)
     }
 
     /// Returns an iterator over the elements in insertion order.
-    pub fn iter(&self) -> impl Iterator<Item = &T> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = &T> {
         self.set.iter()
-    }
-}
-
-impl<T: Eq + Hash> Default for AccessHashSet<T> {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

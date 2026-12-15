@@ -49,13 +49,13 @@ impl RunConditionsList {
         self.runtime_gates.insert(index, condition);
     }
 
-    /// Initializes parameter access metadata for `cond` and appends it to the list.
-    pub fn push_condition<C, T>(&mut self, cond: C)
+    /// Initializes parameter access metadata for `condition` and appends it to the list.
+    pub fn push_condition<C, T>(&mut self, condition: C)
     where
-        C: Condition<T> + Send + Sync + 'static,
+        C: Condition<T>,
     {
         C::init_condition_access();
-        let run_gate: ConditionFn = Box::new(move |world: &World| cond.run(world));
+        let run_gate: ConditionFn = Box::new(move |world: &World| condition.run(world));
         self.runtime_gates.push(run_gate);
     }
 }
@@ -100,14 +100,13 @@ where
 /// [`Condition`]: crate::app::system::condition::Condition
 pub fn not<P, C>(condition: C) -> impl Fn(&World) -> bool + Clone + Send + Sync
 where
-    P: 'static,
     C: Condition<P> + 'static + Clone,
 {
     move |world: &World| !condition.run(world)
 }
 
-/// A run [`Condition`] that returns `true` when a thread-safe [`Resource`] of type `R` exists in
-/// the [`World`].
+/// Returns a [`Condition`] that evaluates to `true` when a thread-safe [`Resource`] of type `R`
+/// exists in the [`World`].
 ///
 /// [`Condition`]: crate::app::system::condition::Condition
 /// [`Resource`]: crate::ecs::resources::Resource
@@ -116,9 +115,10 @@ pub fn resource_exists<R>() -> impl Fn(&World) -> bool + Clone + Send + Sync
 where
     R: Resource + Send + Sync,
 {
-    move |world: &World| match <ParallelResourceAccessor<R> as SystemParam>::get_param(world) {
-        Ok(resource_accessor) => resource_accessor.is_present(),
-        Err(_) => false,
+    move |world: &World| {
+        <ParallelResourceAccessor<R> as SystemParam>::get_param(world)
+            .unwrap()
+            .is_present()
     }
 }
 

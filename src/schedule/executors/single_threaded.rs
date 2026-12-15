@@ -17,13 +17,6 @@ use crate::{
 #[derive(Default)]
 pub struct SingleThreadedExecutor;
 
-impl SingleThreadedExecutor {
-    /// Creates a new [`SingleThreadedExecutor`].
-    pub const fn new() -> Self {
-        Self
-    }
-}
-
 impl SystemExecutor for SingleThreadedExecutor {
     fn init(&mut self, _schedule: &mut SystemsSchedule) {}
     fn run(&mut self, schedule: &mut SystemsSchedule, world: &mut World) {

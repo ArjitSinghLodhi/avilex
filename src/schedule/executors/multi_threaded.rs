@@ -29,7 +29,7 @@ use crate::{
 /// [`SystemErrorHandler`]: SystemErrorHandler
 /// [`default_system_error_handler`]: default_system_error_handler
 pub struct MultiThreadedExecutor {
-    parallel_batches: Vec<ParallelSystemsBatchRange>,
+    system_batches: Vec<SystemsBatchRange>,
 }
 
 impl Default for MultiThreadedExecutor {
@@ -44,13 +44,13 @@ impl MultiThreadedExecutor {
     /// [`MultiThreadedExecutor`]: Self
     pub fn new() -> Self {
         Self {
-            parallel_batches: Vec::new(),
+            system_batches: Vec::new(),
         }
     }
 }
 
 #[derive(Clone, Copy)]
-struct ParallelSystemsBatchRange {
+struct SystemsBatchRange {
     start: usize,
     end: usize,
     execution_mode: ExecutionMode,
@@ -64,7 +64,7 @@ enum ExecutionMode {
 
 impl SystemExecutor for MultiThreadedExecutor {
     fn init(&mut self, schedule: &mut SystemsSchedule) {
-        self.parallel_batches.clear();
+        self.system_batches.clear();
         let systems = schedule.systems_mut();
         let n = systems.len();
         if n == 0 {
@@ -150,7 +150,7 @@ impl SystemExecutor for MultiThreadedExecutor {
             if !meta.is_send {
                 if i > current_start {
                     let len = i - current_start;
-                    self.parallel_batches.push(ParallelSystemsBatchRange {
+                    self.system_batches.push(SystemsBatchRange {
                         start: current_start,
                         end: i,
                         execution_mode: if len > 1 {
@@ -160,7 +160,7 @@ impl SystemExecutor for MultiThreadedExecutor {
                         },
                     });
                 }
-                self.parallel_batches.push(ParallelSystemsBatchRange {
+                self.system_batches.push(SystemsBatchRange {
                     start: i,
                     end: i + 1,
                     execution_mode: ExecutionMode::Sequential,
@@ -277,7 +277,7 @@ impl SystemExecutor for MultiThreadedExecutor {
 
             if conflict {
                 let len = i - current_start;
-                self.parallel_batches.push(ParallelSystemsBatchRange {
+                self.system_batches.push(SystemsBatchRange {
                     start: current_start,
                     end: i,
                     execution_mode: if len > 1 {
@@ -294,7 +294,7 @@ impl SystemExecutor for MultiThreadedExecutor {
 
         if current_start < n {
             let len = n - current_start;
-            self.parallel_batches.push(ParallelSystemsBatchRange {
+            self.system_batches.push(SystemsBatchRange {
                 start: current_start,
                 end: n,
                 execution_mode: if len > 1 {
@@ -305,12 +305,12 @@ impl SystemExecutor for MultiThreadedExecutor {
             });
         }
 
-        if self.parallel_batches.len() > 1 {
-            let mut merged_batches = Vec::with_capacity(self.parallel_batches.len());
-            let mut current = self.parallel_batches[0];
+        if self.system_batches.len() > 1 {
+            let mut merged_batches = Vec::with_capacity(self.system_batches.len());
+            let mut current = self.system_batches[0];
 
-            for next_idx in 1..self.parallel_batches.len() {
-                let next = self.parallel_batches[next_idx];
+            for next_idx in 1..self.system_batches.len() {
+                let next = self.system_batches[next_idx];
                 match (current.execution_mode, next.execution_mode) {
                     (ExecutionMode::Sequential, ExecutionMode::Sequential) => {
                         current.end = next.end;
@@ -322,7 +322,7 @@ impl SystemExecutor for MultiThreadedExecutor {
                 }
             }
             merged_batches.push(current);
-            self.parallel_batches = merged_batches;
+            self.system_batches = merged_batches;
         }
     }
 
@@ -332,7 +332,7 @@ impl SystemExecutor for MultiThreadedExecutor {
             .map(|handler| handler.0)
             .unwrap_or(default_system_error_handler);
         let systems = schedule.systems_mut();
-        for batch in &self.parallel_batches {
+        for batch in &self.system_batches {
             let slice = &mut systems[batch.start..batch.end];
 
             match batch.execution_mode {

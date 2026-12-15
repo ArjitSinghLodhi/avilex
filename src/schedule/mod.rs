@@ -39,9 +39,8 @@ impl Plugin for DefaultSchedulesPlugin {
             .insert_schedule(Schedule::new(PreUpdate))
             .insert_schedule(Schedule::new(Update))
             .insert_schedule(Schedule::new(PostUpdate))
-            .insert_schedule(Schedule::new(Last));
-
-        app.configure_schedule_order(First, PreUpdate)
+            .insert_schedule(Schedule::new(Last))
+            .configure_schedule_order(First, PreUpdate)
             .configure_schedule_order(PreUpdate, Update)
             .configure_schedule_order(Update, PostUpdate)
             .configure_schedule_order(PostUpdate, Last);

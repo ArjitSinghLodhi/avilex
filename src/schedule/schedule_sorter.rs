@@ -51,7 +51,7 @@ impl std::fmt::Display for SchedulesSortingError {
     }
 }
 
-pub(crate) fn sort_schedules(
+pub(crate) fn sort_schedules_impl(
     unarranged_schedules: Vec<Schedule>,
     schedule_order_constraints: &Vec<ScheduleConstraint>,
 ) -> Vec<Schedule> {

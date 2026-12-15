@@ -328,8 +328,8 @@ impl World {
     ///
     /// [`App::update`]: crate::app::App::update
     pub fn end_of_frame_sync(&mut self) {
-        self.clear_trackers();
-        self.clear_events();
+        self.advance_trackers();
+        self.advance_events();
     }
 
     /// Enables [`ChangedState`] tracking for component `T`.
@@ -373,7 +373,7 @@ impl World {
         self.transition_states();
     }
 
-    fn clear_trackers(&mut self) {
+    fn advance_trackers(&mut self) {
         let tracked_comps = TRACKED_COMPONENTS.lock();
         if !tracked_comps.is_empty() {
             for archetype in self.archetypes_manager.iter_archetypes() {
@@ -398,7 +398,7 @@ impl World {
         }
     }
 
-    fn clear_events(&mut self) {
+    fn advance_events(&mut self) {
         let tracked_events = TRACKED_EVENTS.read();
         if tracked_events.is_empty() {
             return;

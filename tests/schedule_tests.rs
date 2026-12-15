@@ -43,7 +43,7 @@ struct ShorthandBoxedSchedule {
 impl ShorthandBoxedSchedule {
     fn default_executor(&self) -> Box<dyn SystemExecutor> {
         if self.use_single_thread {
-            Box::new(SingleThreadedExecutor::new())
+            Box::new(SingleThreadedExecutor)
         } else {
             Box::new(MultiThreadedExecutor::new())
         }
@@ -52,34 +52,34 @@ impl ShorthandBoxedSchedule {
 
 fn no_arg_concrete() -> SingleThreadedExecutor {
     EXECUTOR_INVOCATIONS.fetch_add(1, Ordering::Relaxed);
-    SingleThreadedExecutor::new()
+    SingleThreadedExecutor
 }
 
 fn no_arg_boxed() -> Box<dyn SystemExecutor> {
     EXECUTOR_INVOCATIONS.fetch_add(1, Ordering::Relaxed);
-    Box::new(SingleThreadedExecutor::new())
+    Box::new(SingleThreadedExecutor)
 }
 
 fn ref_label_concrete(label: &RefConcreteSchedule) -> SingleThreadedExecutor {
     EXECUTOR_INVOCATIONS.fetch_add(label.weight, Ordering::Relaxed);
-    SingleThreadedExecutor::new()
+    SingleThreadedExecutor
 }
 
 fn ref_label_boxed(label: &RefBoxedSchedule) -> Box<dyn SystemExecutor> {
     EXECUTOR_INVOCATIONS.fetch_add(label.weight, Ordering::Relaxed);
-    Box::new(SingleThreadedExecutor::new())
+    Box::new(SingleThreadedExecutor)
 }
 
 fn dyn_label_concrete(label: &dyn ScheduleLabel) -> SingleThreadedExecutor {
     assert!((label as &dyn std::any::Any).is::<DynConcreteSchedule>());
     EXECUTOR_INVOCATIONS.fetch_add(1, Ordering::Relaxed);
-    SingleThreadedExecutor::new()
+    SingleThreadedExecutor
 }
 
 fn dyn_label_boxed(label: &dyn ScheduleLabel) -> Box<dyn SystemExecutor> {
     assert!((label as &dyn std::any::Any).is::<DynBoxedSchedule>());
     EXECUTOR_INVOCATIONS.fetch_add(1, Ordering::Relaxed);
-    Box::new(SingleThreadedExecutor::new())
+    Box::new(SingleThreadedExecutor)
 }
 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq)]
@@ -351,4 +351,205 @@ fn test_standalone_schedule_initialize_dirty_and_rebuild_sets() {
     GATE_ENABLED.store(false, Ordering::Relaxed);
     schedule.run(world);
     assert_eq!(*EXECUTION_ORDER.lock(), vec![ExecutedSystem::First]);
+}
+
+#[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct PhaseA;
+
+#[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct PhaseB;
+
+#[derive(ScheduleLabel, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct UnregisteredSchedule;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StepEvent {
+    Startup,
+    PhaseA,
+    PhaseB,
+    GenericRun,
+    SawSpawnedEntitySameFrame,
+}
+
+#[derive(Resource, Default, Debug, PartialEq, Eq)]
+struct ExecutionLog(Vec<StepEvent>);
+
+#[derive(Component)]
+struct SpawnedMarker;
+
+#[test_fork::test]
+fn ensure_schedules_sorted_orders_by_constraints() {
+    let mut app = App::empty();
+    app.init_schedule(PhaseB)
+        .init_schedule(PhaseA)
+        .configure_schedule_order(PhaseA, PhaseB);
+
+    app.ensure_schedules_sorted();
+
+    assert!(app.schedules()[0].label().dyn_eq(&PhaseA));
+    assert!(app.schedules()[1].label().dyn_eq(&PhaseB));
+}
+
+#[test_fork::test]
+fn schedules_and_schedules_mut_inspect_and_mutate() {
+    let mut app = App::empty();
+    app.init_resource::<ExecutionLog>()
+        .init_schedule(PhaseA)
+        .init_schedule(PhaseB);
+
+    assert_eq!(app.schedules().len(), 2);
+
+    for schedule in app.schedules_mut() {
+        schedule.add_systems(|mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::GenericRun);
+        });
+    }
+
+    app.run_schedule(PhaseA).run_schedule(PhaseB);
+
+    assert_eq!(
+        app.world().resource::<ExecutionLog>().0,
+        vec![StepEvent::GenericRun, StepEvent::GenericRun]
+    );
+}
+
+#[test_fork::test]
+fn remove_schedule_removes_only_target_and_preserves_constraints() {
+    let mut app = App::empty();
+    app.init_schedule(PhaseA)
+        .init_schedule(PhaseB)
+        .configure_schedule_order(PhaseA, PhaseB);
+
+    let removed = app.remove_schedule(PhaseA);
+    assert!(removed.is_some());
+    assert!(!app.contains_schedule(&PhaseA));
+    assert!(app.contains_schedule(&PhaseB));
+    assert!(app.remove_schedule(Startup).is_none());
+    assert!(app.remove_schedule(UnregisteredSchedule).is_none());
+
+    app.insert_schedule(removed.unwrap());
+    app.ensure_schedules_sorted();
+
+    assert!(app.schedules()[0].label().dyn_eq(&PhaseA));
+    assert!(app.schedules()[1].label().dyn_eq(&PhaseB));
+}
+
+#[test_fork::test]
+fn schedule_and_world_mut_allows_simultaneous_access() {
+    let mut app = App::empty();
+    app.init_resource::<ExecutionLog>()
+        .add_systems(Startup, |mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::Startup);
+        })
+        .add_systems(PhaseA, |mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::PhaseA);
+        });
+
+    let (startup, world) = app.schedule_and_world_mut(Startup).unwrap();
+    startup.run(world);
+
+    let (phase_a, world) = app.schedule_and_world_mut(PhaseA).unwrap();
+    phase_a.run(world);
+
+    assert!(app.schedule_and_world_mut(UnregisteredSchedule).is_none());
+    assert_eq!(
+        app.world().resource::<ExecutionLog>().0,
+        vec![StepEvent::Startup, StepEvent::PhaseA]
+    );
+}
+
+#[test_fork::test]
+fn run_schedule_and_try_run_schedule_execute_single_schedules() {
+    let mut app = App::empty();
+    app.init_resource::<ExecutionLog>()
+        .add_systems(Startup, |mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::Startup);
+        })
+        .add_systems(PhaseA, |mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::PhaseA);
+        });
+
+    assert!(app.try_run_schedule(Startup));
+    assert!(!app.try_run_schedule(UnregisteredSchedule));
+
+    app.run_schedule(PhaseA);
+
+    assert_eq!(
+        app.world().resource::<ExecutionLog>().0,
+        vec![StepEvent::Startup, StepEvent::PhaseA]
+    );
+}
+
+#[test_fork::test]
+#[should_panic]
+fn run_schedule_panics_when_missing() {
+    let mut app = App::empty();
+    app.run_schedule(UnregisteredSchedule);
+}
+
+#[test_fork::test]
+fn run_schedules_with_interleaves_command_flushes() {
+    let mut app = App::empty();
+    app.init_resource::<ExecutionLog>()
+        .add_systems(PhaseA, |commands: Commands| {
+            commands.spawn(SpawnedMarker);
+        })
+        .add_systems(
+            PhaseB,
+            |query: Query<&SpawnedMarker>, mut log: ResMut<ExecutionLog>| {
+                if query.iter().count() == 1 {
+                    log.0.push(StepEvent::SawSpawnedEntitySameFrame);
+                }
+            },
+        )
+        .configure_schedule_order(PhaseA, PhaseB);
+
+    app.set_runner(|app| {
+        app.build();
+        app.world_mut().start_frame_sync();
+        app.run_schedules_with(|_schedule, world| {
+            world.apply_queue_commands();
+            world.apply_despawns();
+        });
+        app.world_mut().end_of_frame_sync();
+    });
+
+    app.run();
+
+    assert_eq!(
+        app.world().resource::<ExecutionLog>().0,
+        vec![StepEvent::SawSpawnedEntitySameFrame]
+    );
+}
+
+#[test_fork::test]
+fn with_schedules_and_world_supports_custom_stepping() {
+    let mut app = App::empty();
+    app.init_resource::<ExecutionLog>()
+        .add_systems(PhaseA, |mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::PhaseA);
+        })
+        .add_systems(PhaseB, |mut log: ResMut<ExecutionLog>| {
+            log.0.push(StepEvent::PhaseB);
+        })
+        .configure_schedule_order(PhaseA, PhaseB);
+
+    let count = app.with_schedules_and_world(|schedules, world| {
+        for schedule in schedules.iter_mut() {
+            schedule.run(world);
+            schedule.run(world);
+        }
+        schedules.len()
+    });
+
+    assert_eq!(count, 2);
+    assert_eq!(
+        app.world().resource::<ExecutionLog>().0,
+        vec![
+            StepEvent::PhaseA,
+            StepEvent::PhaseA,
+            StepEvent::PhaseB,
+            StepEvent::PhaseB
+        ]
+    );
 }

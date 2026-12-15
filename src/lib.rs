@@ -285,9 +285,8 @@ pub mod app {
     /// [`SystemParam`]: crate::app::system::SystemParam
     pub mod system {
         pub use crate::system::{
-            AccessHashSet, AccessVec, FunctionIdentity, FunctionSystem, IntoSystem,
-            ParallelSystemParam, System, SystemAccessMeta, SystemIdentity, SystemInput, SystemNode,
-            SystemParam,
+            AccessVec, FunctionIdentity, FunctionSystem, IntoSystem, ParallelSystemParam, System,
+            SystemAccessMeta, SystemIdentity, SystemInput, SystemNode, SystemParam,
             system_storage::{SystemData, SystemExt},
         };
 

@@ -8,7 +8,7 @@ use crate::{
     resources::Resource,
     schedule::{
         DefaultSchedulesPlugin, Schedule, ScheduleConstraint, ScheduleLabel,
-        schedule_sorter::sort_schedules, schedules_list::Startup,
+        schedule_sorter::sort_schedules_impl, schedules_list::Startup,
     },
     states::{States, setup_states_schedules_and_systems},
     system::{
@@ -148,7 +148,7 @@ impl App {
     /// [`Startup`]: crate::app::schedule::Startup
     pub fn new() -> Self {
         let mut app = Self::empty();
-        PluginGroup::build(DefaultSchedulesPlugin).finish(&mut app);
+        app.add_plugins(DefaultSchedulesPlugin);
         app
     }
 
@@ -361,6 +361,196 @@ impl App {
         self
     }
 
+    /// Ensures frame schedules are topologically sorted according to registered constraints.
+    ///
+    /// # Panics
+    ///
+    /// Panics if called while building plugins via [`App::add_plugins`] or if registered
+    /// schedule ordering constraints contain a cycle or invalid dependency.
+    ///
+    /// [`App::add_plugins`]: crate::app::App::add_plugins
+    pub fn ensure_schedules_sorted(&mut self) -> &mut Self {
+        if self.is_building_plugins() {
+            panic!(
+                "AppLifecycleError\n\
+                Details: Schedules cannot be sorted while building plugins"
+            );
+        }
+
+        if !self.configuration_context.is_schedules_sorted() {
+            self.sort_schedules();
+        }
+        self
+    }
+
+    /// Returns a shared slice of all registered frame [`Schedule`] instances in their current
+    /// order.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    pub fn schedules(&self) -> &[Schedule] {
+        &self.schedules
+    }
+
+    /// Returns a mutable slice of all registered frame [`Schedule`] instances in their current
+    /// order.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    pub fn schedules_mut(&mut self) -> &mut [Schedule] {
+        &mut self.schedules
+    }
+
+    /// Removes and returns the frame [`Schedule`] with the given `label`, if it exists.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    pub fn remove_schedule(&mut self, label: impl ScheduleLabel) -> Option<Schedule> {
+        let index = self
+            .schedules
+            .iter()
+            .position(|s| s.label().dyn_eq(&label))?;
+
+        Some(self.schedules.remove(index))
+    }
+
+    /// Returns simultaneous mutable references to the [`Schedule`] with the given `label` and
+    /// the underlying [`World`], if the schedule exists.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    /// [`World`]: crate::ecs::world::World
+    pub fn schedule_and_world_mut(
+        &mut self,
+        label: impl ScheduleLabel,
+    ) -> Option<(&mut Schedule, &mut World)> {
+        let Self {
+            startup_schedule,
+            schedules,
+            world,
+            ..
+        } = self;
+
+        if startup_schedule.label().dyn_eq(&label) {
+            return Some((startup_schedule, world));
+        }
+
+        schedules
+            .iter_mut()
+            .find(|s| s.label().dyn_eq(&label))
+            .map(|schedule| (schedule, world))
+    }
+
+    /// Runs the [`Schedule`] with the given `label` once against the underlying [`World`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if called while building plugins via [`App::add_plugins`], if no schedule with
+    /// `label` exists, or if sorting frame schedules fails.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    /// [`World`]: crate::ecs::world::World
+    /// [`App::add_plugins`]: crate::app::App::add_plugins
+    pub fn run_schedule(&mut self, label: impl ScheduleLabel) -> &mut Self {
+        let debug_name = format!("{:?}", label);
+        if !self.try_run_schedule(label) {
+            panic!(
+                "AppLifecycleError\n\
+                Details: Schedule `{}` does not exist on this App",
+                debug_name
+            );
+        }
+        self
+    }
+
+    /// Attempts to run the [`Schedule`] with the given `label` once against the underlying
+    /// [`World`].
+    ///
+    /// Returns `true` if a matching schedule existed and executed, or `false` otherwise.
+    ///
+    /// # Panics
+    ///
+    /// Panics if called while building plugins via [`App::add_plugins`] or if sorting frame
+    /// schedules fails.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    /// [`World`]: crate::ecs::world::World
+    /// [`App::add_plugins`]: crate::app::App::add_plugins
+    pub fn try_run_schedule(&mut self, label: impl ScheduleLabel) -> bool {
+        if self.is_building_plugins() {
+            panic!(
+                "AppLifecycleError\n\
+                Details: App::try_run_schedule() was called while building plugins"
+            );
+        }
+
+        if self.startup_schedule.label().dyn_eq(&label) {
+            self.startup_schedule.run(&mut self.world);
+            return true;
+        }
+
+        self.ensure_schedules_sorted();
+
+        let Self {
+            schedules, world, ..
+        } = self;
+
+        if let Some(schedule) = schedules.iter_mut().find(|s| s.label().dyn_eq(&label)) {
+            schedule.run(world);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Runs all frame [`Schedule`] instances in topological order, invoking `between`
+    /// immediately after each schedule executes.
+    ///
+    /// # Panics
+    ///
+    /// Panics if called while building plugins via [`App::add_plugins`] or if sorting frame
+    /// schedules fails.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    /// [`App::add_plugins`]: crate::app::App::add_plugins
+    pub fn run_schedules_with<F>(&mut self, mut between: F) -> &mut Self
+    where
+        F: FnMut(&mut Schedule, &mut World),
+    {
+        self.ensure_schedules_sorted();
+
+        let Self {
+            schedules, world, ..
+        } = self;
+
+        for schedule in schedules.iter_mut() {
+            schedule.run(world);
+            between(schedule, world);
+        }
+
+        self
+    }
+
+    /// Ensures frame [`Schedule`] instances are topologically sorted and grants simultaneous
+    /// mutable access to the ordered frame schedules slice and the underlying [`World`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if called while building plugins via [`App::add_plugins`] or if sorting frame
+    /// schedules fails.
+    ///
+    /// [`Schedule`]: crate::app::schedule::Schedule
+    /// [`World`]: crate::ecs::world::World
+    /// [`App::add_plugins`]: crate::app::App::add_plugins
+    pub fn with_schedules_and_world<R, F>(&mut self, f: F) -> R
+    where
+        F: FnOnce(&mut [Schedule], &mut World) -> R,
+    {
+        self.ensure_schedules_sorted();
+
+        let Self {
+            schedules, world, ..
+        } = self;
+
+        f(schedules.as_mut_slice(), world)
+    }
+
     /// Registers one or more systems into `schedule`.
     pub fn add_systems<M>(
         &mut self,
@@ -496,7 +686,7 @@ impl App {
         }
 
         if !self.configuration_context.is_schedules_sorted() {
-            self.configure_schedules();
+            self.sort_schedules();
         }
 
         self.world_mut().start_frame_sync();
@@ -691,22 +881,22 @@ impl App {
 
 impl App {
     fn build_everything(&mut self) {
+        self.sort_schedules();
         self.configure_schedules();
-        self.configure_systems();
         if !*APP_BUILT.read() {
             register_removal_tracking_buffers(self.world_mut());
         }
     }
 
-    fn configure_systems(&mut self) {
+    fn configure_schedules(&mut self) {
         self.startup_schedule.initialize();
         self.schedules
             .iter_mut()
             .for_each(|schedule| schedule.initialize());
     }
 
-    fn configure_schedules(&mut self) {
-        self.schedules = sort_schedules(
+    fn sort_schedules(&mut self) {
+        self.schedules = sort_schedules_impl(
             std::mem::take(&mut self.schedules),
             &self.schedule_order_constraints,
         );

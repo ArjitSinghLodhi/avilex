@@ -1,9 +1,12 @@
 use crate::{
-    commands::Commands,
-    ecs::component::ComponentBundle,
+    commands::{Commands, ParallelCommands},
+    component::{Component, hooks::ComponentHooksRegisterer},
+    ecs::{component::ComponentBundle, query::ParallelQueryAccessor},
     entity::{Entity, EntityMut, EntityRef},
-    events::{Event, EventReader, EventWriter},
-    resources::{NonSendRes, NonSendResMut, Res, ResMut, Resource},
+    events::{Event, EventReader, EventWriter, ParallelEventReader, ParallelEventWriter},
+    query::{QueryData, QueryFilter},
+    resources::{NonSendRes, NonSendResMut, ParallelResourceAccessor, Res, ResMut, Resource},
+    system::{SystemAccessMeta, SystemParam},
     world::World,
 };
 
@@ -107,6 +110,18 @@ impl<'w> ExclusiveWorld<'w> {
         self.world.contains_resource::<T>()
     }
 
+    /// Initializes a thread-safe [`Resource`] of type `T` with its [`Default`] value if it does
+    /// not already exist in the world.
+    ///
+    /// Because concurrent resources use internal synchronization, this only requires `&self`.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
+    pub fn init_resource<T: Resource + Send + Sync + Default>(&self) {
+        if !self.contains_resource::<T>() {
+            self.insert_resource(T::default());
+        }
+    }
+
     /// Inserts a thread-safe [`Resource`] of type `T` into the world, returning the previous value
     /// if one existed.
     ///
@@ -171,6 +186,20 @@ impl<'w> ExclusiveWorld<'w> {
     /// [`Resource`]: crate::ecs::resources::Resource
     pub fn contains_non_send_resource<T: Resource>(&self) -> bool {
         self.world.contains_non_send_resource::<T>()
+    }
+
+    /// Initializes a main-thread (`NonSend`) [`Resource`] of type `T` with its [`Default`] value
+    /// if it does not already exist in the world.
+    ///
+    /// Unlike [`ExclusiveWorld::init_resource`], `T` does not need to implement [`Send`] or [`Sync`].
+    /// Requires `&mut self` to guarantee exclusive main-thread access.
+    ///
+    /// [`Resource`]: crate::ecs::resources::Resource
+    /// [`ExclusiveWorld::init_resource`]: Self::init_resource
+    pub fn init_non_send_resource<T: Resource + Default>(&mut self) {
+        if !self.contains_non_send_resource::<T>() {
+            self.insert_non_send_resource(T::default());
+        }
     }
 
     /// Inserts a main-thread (`NonSend`) [`Resource`] of type `T` into the world, returning the
@@ -269,6 +298,76 @@ impl<'w> ExclusiveWorld<'w> {
     /// [`EventReader`]: crate::ecs::events::EventReader
     pub fn event_reader<'a, E: Event>(&'a self) -> EventReader<'a, E> {
         self.world.event_reader()
+    }
+
+    /// Returns a [`ComponentHooksRegisterer`] for registering lifecycle hooks on component `T`.
+    ///
+    /// # Panics
+    /// Panics if called after [`App::build`] has already run, or if any entity with component `T`
+    /// has already been spawned.
+    ///
+    /// [`ComponentHooksRegisterer`]: ComponentHooksRegisterer
+    /// [`App::build`]: crate::app::App::build
+    pub fn register_component_hooks<'a, T: Component>(
+        &'a mut self,
+    ) -> ComponentHooksRegisterer<'a, T> {
+        self.world.register_component_hooks::<T>()
+    }
+
+    /// Returns a thread-safe, thread-clonable [`ParallelCommands`] handle.
+    ///
+    /// This method can be called directly on the `World` to obtain a detached,
+    /// safe remote input into the engine's command pipeline, manageable by external or
+    /// parallel background worker threads.
+    pub fn par_commands(&self) -> ParallelCommands {
+        ParallelCommands::get_param(self.world).unwrap()
+    }
+
+    /// Returns a thread-safe, thread-clonable [`ParallelEventWriter`] handle.
+    ///
+    /// This method can be called directly on the `World` to obtain a detached,
+    /// safe remote output channel into the engine's event queue, manageable by external
+    /// or parallel background worker threads.
+    pub fn par_event_writer<T: Event>(&self) -> ParallelEventWriter<T> {
+        ParallelEventWriter::get_param(self.world).unwrap()
+    }
+
+    /// Returns a thread-safe, thread-clonable [`ParallelEventReader`] handle.
+    ///
+    /// This method can be called directly on the `World` to obtain a detached,
+    /// safe remote input channel to inspect the engine's event queue from external or
+    /// parallel background worker threads.
+    pub fn par_event_reader<T: Event>(&self) -> ParallelEventReader<T> {
+        ParallelEventReader::get_param(self.world).unwrap()
+    }
+
+    /// Returns a thread-safe, thread-clonable [`ParallelResourceAccessor`] handle.
+    ///
+    /// This method can be called directly on the `World` to obtain a detached,
+    /// safe remote accessor into the engine's resource tables manageable by external or
+    /// parallel background threads.
+    pub fn par_resource_accessor<T: Resource + Send + Sync>(&self) -> ParallelResourceAccessor<T> {
+        ParallelResourceAccessor::get_param(self.world).unwrap()
+    }
+
+    /// Returns a thread-safe [`ParallelQueryAccessor<Q, F>`] handle for querying matching
+    /// components out-of-band (such as from background threads or async tasks).
+    ///
+    /// If `Q` or `F` uses reactive tracking (such as [`Changed<T>`] or [`Added<T>`]), call this
+    /// method before [`App::build`] so the required component trackers are automatically
+    /// registered, or register them manually on [`App`] or [`World`] beforehand.
+    ///
+    /// [`ParallelQueryAccessor<Q, F>`]: crate::ecs::query::ParallelQueryAccessor
+    /// [`Changed<T>`]: crate::ecs::reactivity::changed::Changed
+    /// [`Added<T>`]: crate::ecs::reactivity::added::Added
+    /// [`App::build`]: crate::app::App::build
+    /// [`App`]: crate::app::App
+    /// [`World`]: crate::ecs::world::World
+    pub fn par_query_accessor<Q: QueryData, F: QueryFilter>(&self) -> ParallelQueryAccessor<Q, F> {
+        ParallelQueryAccessor::<Q, F>::init_access(&mut SystemAccessMeta::new(
+            "par_query_accessor".to_string(),
+        ));
+        ParallelQueryAccessor::<Q, F>::get_param(self.world).unwrap()
     }
 }
 
