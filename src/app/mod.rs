@@ -24,7 +24,6 @@ use std::{
 };
 
 use crate::events::{Event, EventBuffer, register_event};
-use std::any::type_name;
 
 use crate::{ecs::component::Component, reactivity::removed::register_removal_tracking_buffers};
 
@@ -593,26 +592,21 @@ impl App {
         self.configuration_ref().is_building_plugins()
     }
 
-    /// Registers an [`Event`] type `T`, inserting its double-buffered resource
-    /// so systems can use [`EventWriter<T>`] and [`EventReader<T>`].
+    /// Registers an [`Event`] type `T` with the [`App`].
     ///
-    /// # Panics
-    /// Panics if event type `T` has already been initialized on this [`App`].
+    /// Initializes the internal double-buffered event storage if it does not already exist,
+    /// allowing systems to send and receive events via [`EventWriter<T>`] and [`EventReader<T>`].
+    /// Calling this method multiple times for the same event type is safe and idempotent.
     ///
     /// [`Event`]: crate::ecs::events::Event
+    /// [`App`]: crate::app::App
     /// [`EventWriter<T>`]: crate::ecs::events::EventWriter
     /// [`EventReader<T>`]: crate::ecs::events::EventReader
-    /// [`App`]: crate::app::App
     pub fn init_event<T: Event>(&mut self) -> &mut Self {
-        if self.world.contains_resource::<EventBuffer<T>>() {
-            panic!(
-                "EventAlreadyInitializedError\n\
-                Name: {}",
-                type_name::<T>()
-            );
+        if !self.world.contains_resource::<EventBuffer<T>>() {
+            register_event::<T>();
+            self.world.insert_resource(EventBuffer::<T>::new());
         }
-        self.world.insert_resource(EventBuffer::<T>::new());
-        register_event::<T>();
         self
     }
 

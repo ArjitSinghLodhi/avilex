@@ -27,9 +27,12 @@ Avilex provides a complete application pipeline out of the box, combining dense 
   Groups systems into functional blocks that share operational bounds. Attaching a run condition to a SystemSet evaluates that condition **exactly once** for the entire group, removing the overhead of individual system evaluations.
 * **Integrated States Pipeline**  
   Features a built-in Finite State Machine supporting edge-triggered transitions (`entered_state`, `exited_state`) and ongoing execution filters (`in_state`).
+
 ---
 
-## Basic Example Usage
+## Examples
+
+### Basic Usage
 
 ```rust
 use avilex::prelude::*;
@@ -44,6 +47,14 @@ fn hello_world_system() {
     println!("hello world");
 }
 ```
+
+### Repository Examples
+
+Please refer to the `examples/` directory for full usage blueprints covering core commands, event streams, systems coordination, custom macro derives, and parallel processing layouts.
+
+### Real-World Showcase
+
+* **[`avilex-relay`](https://github.com/ArjitSinghLodhi/avilex-relay)** — A local, privacy-first AI research assistant and multimodal desktop client powered by `avilex`'s concurrent ECS scheduling, out-of-band parallel handles, state machine, and component lifecycle hooks.
 
 ---
 
@@ -65,12 +76,6 @@ Avilex isolates out-of-band coordination into thread-safe, thread-clonable handl
 * **`ParallelQueryAccessor<Q, F>`**
   - **Extraction:** Sourced using `world.par_query_accessor::<Q, F>()`. If the accessor is used to interact with any tracking data (e.g., `Changed<T>`, `Added<T>`, `ChangedRefMut<T>`, `AddedTracker<T>`), it must be either sourced before `app.build()` so the engine can automatically pre-register trackers by itself, or explicitly register trackers using the tracking registerers on `App` or `World` before `app.build()`.
   - **Capabilities:** Opens read/write component data matrix structures (`Q: QueryData`) matching criteria filters (`F: QueryFilter`) for detached processing workers.
-
----
-
-## Examples
-
-Please refer to the `examples/` directory for full usage blueprints covering core commands, event streams, systems coordination, custom macro derives, and parallel processing layouts.
 
 ---
 
