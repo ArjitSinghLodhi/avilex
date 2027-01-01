@@ -5,23 +5,23 @@ edition = "2024"
 description = "A concurrent ECS application framework"
 readme = "README.md"
 repository = "https://github.com/ArjitSinghLodhi/avilex"
-documentation = "https://docs.rs/avilex/0.1.0/avilex"
+documentation = "https://docs.rs/avilex/0.2.0/avilex"
 license = "MIT OR Apache-2.0"
 keywords = ["ecs", "archetype", "framework", "parallel", "concurrency"]
 categories = ["development-tools"]
 
 [dependencies]
-avilex_macros = { version = "0.1.0", path = "./avilex_macros"}
-indexmap = "2.14.2"
+avilex_macros = { version = "0.2.0", path = "./avilex_macros" }
+indexmap = "2.15.0"
 rayon = "1.12.0"
 orx-concurrent-bag = "4.0.1"
 parking_lot = { version = "0.13.0", features = ["arc_lock"] }
-dashmap = { version = "6.2.1", default-features = false, features = ["raw-api", "inline"]}
-rustc-hash = "2.1.3"
+dashmap = { version = "6.2.1", default-features = false, features = ["raw-api", "inline"] }
+rustc-hash = "2.1.5"
 
 [dev-dependencies]
 criterion = "0.8.2"
-test-fork = "0.1.7"
+test-fork = "0.1.8"
 
 [features]
 default = []
@@ -40,7 +40,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 
 [[test]]
 name = "ecs_tests"

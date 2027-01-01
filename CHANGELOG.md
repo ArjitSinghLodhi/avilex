@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com),
 and this project adheres to [Semantic Versioning](https://semver.org).
 
+## 0.2.0 - 2027-01-01
+
+### Added
+- **Granular Schedule Execution & Inspection APIs (`App`):** Added `ensure_schedules_sorted`, `schedules`, `schedules_mut`, `remove_schedule`, `schedule_and_world_mut`, `run_schedule`, `try_run_schedule`, `run_schedules_with`, and `with_schedules_and_world` to enable custom runners and fine-grained schedule orchestration.
+- **Idempotent Resource Initialization:** Added `World::init_resource`, `World::init_non_send_resource`, `ExclusiveWorld::init_resource`, and `ExclusiveWorld::init_non_send_resource` to initialize default resources only if they are not already present, updating `App` wrappers to delegate directly to `World`.
+- **`ExclusiveWorld` Out-of-Band & Hook Helpers:** Expanded `ExclusiveWorld` with `register_component_hooks`, `par_commands`, `par_event_writer`, `par_event_reader`, `par_resource_accessor`, and `par_query_accessor`.
+- **Documentation:** Added a `documentation` URL to `Cargo.toml` and featured the `avilex-relay` real-world showcase in `README.md`.
+
+### Changed
+- **Idempotent Event Registration:** Changed `App::init_event<T>` to be idempotent—registering and inserting `EventBuffer<T>` only if absent instead of panicking when an event type is already initialized.
+- **Synchronization & Visibility Refinements:**
+  - Switched `World::apply_queue_commands` to use `upgradable_read` locking to reduce contention.
+  - Narrowed visibility of `AccessHashSet` to `pub(crate)` and `App::schedule_order_constraints` to private.
+  - Removed `SingleThreadedExecutor::new()` in favor of direct unit struct construction (`SingleThreadedExecutor`).
+  - Removed unnecessary `unsafe` markers from `TrackedComponentMeta` function pointers and internal call sites.
+  - Updated `World::despawn` to rely on `Entity` drop handling within `ConcurrentBitSet::remove` rather than manually decrementing handle counts.
+
+### Fixed
+- **Double Despawn Handle Panic:** Fixed a handle leak/panic in `ConcurrentBitSet` when an entity is scheduled for despawn multiple times in the same frame by only forgetting the `Entity` handle on initial insertion.
+- **Component Removal Tracker Registration:** Fixed `World::register_removal_trackers<T>` to register component-specific removal tracking (`register_removal_tracking_comp::<T>()`) rather than only initializing global removal buffers.
+- **Lazy Reactivity Lifecycle Guard:** Enforced that component trackers (`Added`, `Changed`, `Removed`) are registered before any entities are spawned (`ENTITIES_SPAWNED`), panicking with `AvilexLazyReactivityViolation` otherwise.
+
 ## 0.1.0 - 2026-12-02
 
 ### Added
@@ -30,6 +52,3 @@ and this project adheres to [Semantic Versioning](https://semver.org).
 - **Nested `App::add_plugins`:** Preserved outer plugin-building state during nested `add_plugins` calls.
 - **Idempotent Builds & Chunk Assertions:** Guarded removal-tracker registration across repeated `App::build` calls and added non-zero `chunk_size` assertions in parallel chunk iterators.
 - **Safety Cleanup:** Removed unnecessary `unsafe` blocks across column erasure, query fetch initialization, and entity slot allocation.
-
-## 0.0.1 - 2026-11-06
-- Initial public release of Avilex on crates.io.
